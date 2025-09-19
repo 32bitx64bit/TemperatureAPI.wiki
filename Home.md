@@ -1,105 +1,124 @@
-TemperatureAPI
+# Temperature API (Fabric 1.20.1) — Core APIs
 
-What it returns: A formatted string like "20.0°C" or "68.0°F"
-Adjustments: Includes custom biome values (if present) and built-in environmental adjustments under the hood
+A lightweight library to read ambient temperature and humidity, with optional seasonal and day/night adjustments, plus a simple way to supply per-biome overrides via JSON.
+
+- Loader: Fabric
+- Minecraft: 1.20.1
+- Java: 17+
+
+Contents:
+- TemperatureAPI
+- HumidityAPI
+- BiomeAPI (with biomes.json format and where to put it)
+- Notes and troubleshooting
+
+
+## TemperatureAPI
+
+What it gives you:
+- A formatted string like “20.0°C” or “68.0°F”.
+- Values include:
+  - Custom biome overrides provided via BiomeAPI (if any)
+  - Seasonal offset (if Serene Seasons is installed)
+  - Diurnal (day/night) offset
+
 Methods:
-String getTemperature(World world, BlockPos pos, TemperatureAPI.Unit unit)
-String getTemperature(World world, BlockPos pos, boolean fahrenheit)
-String getTemperature(World world, BlockPos pos, String unit)
-String getTemperature(PlayerEntity player, TemperatureAPI.Unit unit)
-String getTemperature(PlayerEntity player, boolean fahrenheit)
-String getTemperature(PlayerEntity player, String unit)
-Unit enum: TemperatureAPI.Unit { CELSIUS, FAHRENHEIT }
-Example usage:
+- String getTemperature(World world, BlockPos pos, TemperatureAPI.Unit unit)
+- String getTemperature(World world, BlockPos pos, boolean fahrenheit)
+- String getTemperature(World world, BlockPos pos, String unit)
+- String getTemperature(PlayerEntity player, TemperatureAPI.Unit unit)
+- String getTemperature(PlayerEntity player, boolean fahrenheit)
+- String getTemperature(PlayerEntity player, String unit)
 
-UseTemperatureAPI.java
+Unit enum:
+- TemperatureAPI.Unit { CELSIUS, FAHRENHEIT }
 
-Create file
+Example: show a simple HUD line or chat line
+```java src/main/java/com/example/yourmod/UseTemperatureAPI.java
+package com.example.yourmod;
 
-`package com.example.yourmod;`
+import gavinx.temperatureapi.api.TemperatureAPI;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
-`import gavinx.temperatureapi.api.TemperatureAPI;`
-`import net.minecraft.entity.player.PlayerEntity;`
-`import net.minecraft.util.math.BlockPos;`
-`import net.minecraft.world.World;`
+public final class UseTemperatureAPI {
+    public static String hudLine(PlayerEntity player) {
+        return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);
+    }
 
-`public final class UseTemperatureAPI {`
-    `public static String hudLine(PlayerEntity player) {`
-        `return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);`
-    `}`
-
-    `public static String at(World world, BlockPos pos) {`
-        `return TemperatureAPI.getTemperature(world, pos, "F"); // "F", "FAHRENHEIT", "C", "CELSIUS"`
-    `}`
-`}`
+    public static String at(World world, BlockPos pos) {
+        return TemperatureAPI.getTemperature(world, pos, "F"); // "F"/"FAHRENHEIT" or "C"/"CELSIUS"
+    }
+}
+```
 
 
-HumidityAPI
+## HumidityAPI
 
-What it returns: Either:
-String like "40%"
-Or numeric int 0..100
+What it gives you:
+- A formatted string like “40%”, or
+- A numeric int 0..100
+
 Methods:
-String getHumidity(World world, BlockPos pos)
-String getHumidity(PlayerEntity player)
-int getHumidityValue(World world, BlockPos pos)
-int getHumidityValue(PlayerEntity player)
-Example usage:
+- String getHumidity(World world, BlockPos pos)
+- String getHumidity(PlayerEntity player)
+- int getHumidityValue(World world, BlockPos pos)
+- int getHumidityValue(PlayerEntity player)
 
-UseHumidityAPI.java
+Example:
+```java src/main/java/com/example/yourmod/UseHumidityAPI.java
+package com.example.yourmod;
 
-Create file
+import gavinx.temperatureapi.api.HumidityAPI;
+import net.minecraft.entity.player.PlayerEntity;
 
-`package com.example.yourmod;`
+public final class UseHumidityAPI {
+    public static String hudLine(PlayerEntity player) {
+        return "Humidity: " + HumidityAPI.getHumidity(player); // e.g., "55%"
+    }
 
-`import gavinx.temperatureapi.api.HumidityAPI;`
-`import net.minecraft.entity.player.PlayerEntity;`
-
-`public final class UseHumidityAPI {`
-    `public static String hudLine(PlayerEntity player) {`
-        `String humidity = HumidityAPI.getHumidity(player); // e.g., "55%"`
-        `return "Humidity: " + humidity;`
-    `}`
-
-    `public static int numericHumidity(PlayerEntity player) {`
-        `return HumidityAPI.getHumidityValue(player); // 0..100`
-    `}`
-`}`
+    public static int numericHumidity(PlayerEntity player) {
+        return HumidityAPI.getHumidityValue(player); // 0..100
+    }
+}
+```
 
 
-BiomeAPI
+## BiomeAPI
 
-Purpose: Supply or read custom per-biome temperature (Celsius) and humidity (0..100)
-Where values come from:
-Classpath resource: temperatureapi/biomes.json from any mod (good for shipping defaults)
-External config: config/temperatureapi/biomes.json (auto-created; overrides classpath entries)
-Data class:
-BiomeAPI.CustomBiome { String key, double temperature, int humidity }
-Key format: "biome.namespace.path" (note the biome. prefix)
-Methods (you’ll typically only need these if you want to read or provide custom values directly):
-Optional<BiomeAPI.CustomBiome> get(String key)
-String keyFor(RegistryEntry biomeEntry)
-Path getConfigPath()
-void setConfigPath(Path path)
-void load() // called by the API at mod init; you typically don’t need to call it
-Provide custom values in your mod (resource):
+Purpose:
+- Provide (or read) custom per-biome temperature (Celsius) and humidity (0..100).
+- API automatically loads your contributions from a JSON resource file and merges them with user config.
 
-biomes.json
+Where the data comes from (merge order):
+1) Classpath resource(s): temperatureapi/biomes.json in any loaded mod jar (use this to ship defaults with your mod).
+2) External config: config/temperatureapi/biomes.json (auto-created by the API if missing). This overrides classpath entries.
 
-Create json file at src/main/resources/temperatureapi/biomes.json and add your own biome.
+Important: You do NOT need any Java code to register your biomes.json. Just place it in the correct resource path.
 
-Example json :
+File path in your mod:
+- src/main/resources/temperatureapi/biomes.json
+
+Schema:
+- "biome" must be "biome.namespace.path" (note the leading biome. prefix).
+- "temperature" is in Celsius (double).
+- "humidity" is 0..100 (int).
+
+Example file:
+```json src/main/resources/temperatureapi/biomes.json
 [
-  { "biome": "biome.minecraft.plains", "temperature": 22.0, "humidity": 40 },
-  { "biome": "biome.minecraft.desert", "temperature": 38.0, "humidity": 5 },
+  { "biome": "biome.minecraft.plains",        "temperature": 22.0, "humidity": 40 },
+  { "biome": "biome.minecraft.desert",        "temperature": 38.0, "humidity": 5  },
 
-  { "biome": "biome.yourmodid.crystal_caves", "temperature": 4.0, "humidity": 80 }
+  { "biome": "biome.yourmodid.crystal_caves", "temperature": 4.0,  "humidity": 80 }
 ]
-Read a custom biome entry (only if you need to handle it yourself; TemperatureAPI/HumidityAPI already use these under the hood):
+```
 
-UseBiomeAPI.java
+Reading custom entries manually (optional)
+- You rarely need to do this, because TemperatureAPI and HumidityAPI already use BiomeAPI under the hood. But here’s how if you need to inspect values:
 
-Create file
+```java src/main/java/com/example/yourmod/UseBiomeAPI.java
 package com.example.yourmod;
 
 import gavinx.temperatureapi.api.biome.BiomeAPI;
@@ -122,3 +141,28 @@ public final class UseBiomeAPI {
         ).orElse("No custom entry for " + key);
     }
 }
+```
+
+Relevant methods (for reference):
+- Optional<BiomeAPI.CustomBiome> get(String key)
+- String keyFor(RegistryEntry<Biome> biomeEntry)
+- Path getConfigPath()
+- void setConfigPath(Path path)
+- void load()  // Already called by the API at mod init
+
+
+## Notes
+
+- Units: TemperatureAPI supports Celsius and Fahrenheit; use the Unit enum, boolean flag, or unit string ("C"/"F").
+- Seasonal integration: If Serene Seasons is present, TemperatureAPI includes a seasonal offset. If not present, the offset is 0.
+- Day/night integration: TemperatureAPI includes a smooth diurnal offset (quantized per in-game minute) and keeps client displays synced.
+
+
+## Troubleshooting
+
+- “My biomes.json isn’t being used”:
+  - Confirm the resource path is exactly src/main/resources/temperatureapi/biomes.json.
+  - Ensure the biome keys start with biome. and match your registry ids (e.g., biome.yourmodid.some_biome).
+
+- “Seasonal offset is always 0”:
+  - That’s expected unless Serene Seasons is installed and detected.
