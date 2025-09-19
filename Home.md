@@ -1,6 +1,5 @@
 # Temperature API (Fabric 1.20.1) — Core APIs
-
-A lightweight library to read ambient temperature and humidity, with optional seasonal and day/night adjustments, plus a simple way to supply per-biome overrides via JSON.
+A lightweight library to handle temperature related needs.
 
 - Loader: Fabric
 - Minecraft: 1.20.1
@@ -10,11 +9,12 @@ Contents:
 - TemperatureAPI
 - HumidityAPI
 - BiomeAPI (with biomes.json format and where to put it)
+- BodyTemperatureAPI (passive body temp change, with wetness and resistances)
+- SoakedAPI (10s wetness when in water or in the rain)
+- TemperatureResistanceAPI (simple heat/cold comfort expansion)
 - Notes and troubleshooting
 
-
 ## TemperatureAPI
-
 What it gives you:
 - A formatted string like “20.0°C” or “68.0°F”.
 - Values include:
@@ -46,16 +46,13 @@ public final class UseTemperatureAPI {
     public static String hudLine(PlayerEntity player) {
         return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);
     }
-
     public static String at(World world, BlockPos pos) {
         return TemperatureAPI.getTemperature(world, pos, "F"); // "F"/"FAHRENHEIT" or "C"/"CELSIUS"
     }
 }
 ```
 
-
 ## HumidityAPI
-
 What it gives you:
 - A formatted string like “40%”, or
 - A numeric int 0..100
@@ -77,16 +74,13 @@ public final class UseHumidityAPI {
     public static String hudLine(PlayerEntity player) {
         return "Humidity: " + HumidityAPI.getHumidity(player); // e.g., "55%"
     }
-
     public static int numericHumidity(PlayerEntity player) {
         return HumidityAPI.getHumidityValue(player); // 0..100
     }
 }
 ```
 
-
 ## BiomeAPI
-
 Purpose:
 - Provide (or read) custom per-biome temperature (Celsius) and humidity (0..100).
 - API automatically loads your contributions from a JSON resource file and merges them with user config.
@@ -110,14 +104,12 @@ Example file:
 [
   { "biome": "biome.minecraft.plains",        "temperature": 22.0, "humidity": 40 },
   { "biome": "biome.minecraft.desert",        "temperature": 38.0, "humidity": 5  },
-
   { "biome": "biome.yourmodid.crystal_caves", "temperature": 4.0,  "humidity": 80 }
 ]
 ```
 
 Reading custom entries manually (optional)
 - You rarely need to do this, because TemperatureAPI and HumidityAPI already use BiomeAPI under the hood. But here’s how if you need to inspect values:
-
 ```java src/main/java/com/example/yourmod/UseBiomeAPI.java
 package com.example.yourmod;
 
@@ -126,7 +118,6 @@ import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.World;
 import net.minecraft.util.math.BlockPos;
-
 import java.util.Optional;
 
 public final class UseBiomeAPI {
@@ -134,10 +125,9 @@ public final class UseBiomeAPI {
         RegistryEntry<Biome> entry = world.getBiome(pos);
         String key = BiomeAPI.keyFor(entry); // e.g., "biome.minecraft.plains"
         if (key == null) return "No biome key";
-
         Optional<BiomeAPI.CustomBiome> custom = BiomeAPI.get(key);
         return custom.map(cb ->
-                "Custom: " + key + " temp=" + cb.temperature + "C humidity=" + cb.humidity + "%"
+            "Custom: " + key + " temp=" + cb.temperature + "C humidity=" + cb.humidity + "%"
         ).orElse("No custom entry for " + key);
     }
 }
@@ -150,19 +140,146 @@ Relevant methods (for reference):
 - void setConfigPath(Path path)
 - void load()  // Already called by the API at mod init
 
+## BodyTemperatureAPI
+Purpose:
+- Compute passive body temperature rate-of-change (°C/s) from ambient temperature, humidity, player resistances, and soaked status.
+- Provide simple integration helpers to advance a stored body temperature.
+
+Comfort model (defaults):
+- Comfort band: 13.0°C .. 30.0°C
+- Below comfort: cools down; the colder it is, the faster it cools.
+- Above comfort: heats up; the hotter it is, the faster it heats (extra boost if humidity > 50%).
+- Within comfort: relax gently toward normal (36.6°C).
+
+Wetness (Soaked) integration:
+- When soaked:
+  - In cold ambient (below comfort), cooling accelerates (1.8x).
+  - In hot ambient (above comfort), heating is reduced (0.6x).
+- Soaked is automatically considered in PlayerEntity overloads.
+
+Methods (selection):
+- double computeRateCPerSecond(World world, BlockPos pos)
+- double computeRateCPerSecond(PlayerEntity player)
+- double computeRateCPerSecond(PlayerEntity player, double currentBodyTempC)
+- double computeRateCPerSecond(double ambientC, int humidityPercent)
+- double advanceBodyTemp(World world, BlockPos pos, double currentBodyTempC, double dtSeconds)
+- double advanceBodyTemp(PlayerEntity player, double currentBodyTempC, double dtSeconds)
+
+Example: compute passive rate and advance a custom temp value
+```java src/main/java/com/example/yourmod/UseBodyTemperatureAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.BodyTemperatureAPI;
+import net.minecraft.entity.player.PlayerEntity;
+
+public final class UseBodyTemperatureAPI {
+    // For mods that track their own body temp (if not using the builtin state)
+    public static double integrate(PlayerEntity player, double currentC) {
+        double dt = 1.0 / 20.0; // per tick
+        return BodyTemperatureAPI.advanceBodyTemp(player, currentC, dt);
+    }
+}
+```
+
+Tip:
+- The API includes a simple internal store (BodyTemperatureState) and keeps it up to date server-side. If you have your own character system, you can ignore that and just call the API methods.
+
+## SoakedAPI
+What it gives you:
+- A simple per-player “soaked” timer (in seconds), refreshed when:
+  - A) The player is touching or submerged in water.
+  - B) The player is under open sky while it’s precipitating (rain or snow).
+- Default duration: 10 seconds (refreshed to at least this value on trigger).
+- BodyTemperatureAPI uses soaked to adjust passive body temperature (freeze faster in cold, cool down faster in heat).
+
+Server-authoritative:
+- On the logical client, isSoaked returns false and getters return 0. Use server context to query or modify.
+
+Methods:
+- boolean isSoaked(PlayerEntity player)           // server only (client returns false)
+- double getSoakedSeconds(PlayerEntity player)    // server only (client returns 0)
+- void setSoakedSeconds(PlayerEntity player, double seconds) // clamp >= 0
+- void addSoakedSeconds(PlayerEntity player, double addSeconds)
+
+Examples:
+- HUD snippet (server-only context)
+```java src/main/java/com/example/yourmod/UseSoakedAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.SoakedAPI;
+import net.minecraft.server.network.ServerPlayerEntity;
+
+public final class UseSoakedAPI {
+    public static String status(ServerPlayerEntity player) {
+        return SoakedAPI.isSoaked(player)
+            ? "Soaked (" + String.format("%.1f", SoakedAPI.getSoakedSeconds(player)) + "s)"
+            : "Dry";
+    }
+}
+```
+
+- Extend soaked duration from your own event (e.g., a splash mechanic)
+```java src/main/java/com/example/yourmod/AddWetness.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.SoakedAPI;
+import net.minecraft.server.network.ServerPlayerEntity;
+
+public final class AddWetness {
+    public static void onSplash(ServerPlayerEntity player) {
+        // Add 3 extra seconds on top of whatever is left
+        SoakedAPI.addSoakedSeconds(player, 3.0);
+    }
+}
+```
+
+## TemperatureResistanceAPI
+Purpose:
+- Compute a player’s heat/cold comfort expansion (in °C) from equipment plus optional providers.
+- Expands comfort band:
+  - heatC increases COMFORT MAX
+  - coldC lowers COMFORT MIN (more cold-tolerant)
+
+Built-in item NBT tags (optional):
+- "tempapi_heat_tier": 1..5 (positive tiers)
+- "tempapi_cold_tier": -1..-5 (negative tiers)
+- Tier → °C: 1 → 2°C, 2 → 4°C, 3 → 8°C, 4 → 12°C, 5 → 16°C
+
+Methods:
+- TemperatureResistanceAPI.Resistance computeTotal(PlayerEntity player)
+  - fields: double heatC, double coldC
+- void registerProvider(ResistanceProvider provider)
+  - provider: Resistance get(PlayerEntity player)
+- double tierToDegrees(int tier)
+
+Example: show resistance summary
+```java src/main/java/com/example/yourmod/UseResistanceAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.TemperatureResistanceAPI;
+import net.minecraft.entity.player.PlayerEntity;
+
+public final class UseResistanceAPI {
+    public static String describe(PlayerEntity player) {
+        TemperatureResistanceAPI.Resistance r = TemperatureResistanceAPI.computeTotal(player);
+        return "Resist: +" + r.heatC + "°C heat, +" + r.coldC + "°C cold";
+    }
+}
+```
 
 ## Notes
-
 - Units: TemperatureAPI supports Celsius and Fahrenheit; use the Unit enum, boolean flag, or unit string ("C"/"F").
 - Seasonal integration: If Serene Seasons is present, TemperatureAPI includes a seasonal offset. If not present, the offset is 0.
 - Day/night integration: TemperatureAPI includes a smooth diurnal offset (quantized per in-game minute) and keeps client displays synced.
-
+- Body temp + soaked: Player-based BodyTemperatureAPI calls automatically account for resistances and soaked status on the server.
 
 ## Troubleshooting
-
 - “My biomes.json isn’t being used”:
   - Confirm the resource path is exactly src/main/resources/temperatureapi/biomes.json.
   - Ensure the biome keys start with biome. and match your registry ids (e.g., biome.yourmodid.some_biome).
-
 - “Seasonal offset is always 0”:
   - That’s expected unless Serene Seasons is installed and detected.
+- “Soaked is always false on client”:
+  - SoakedAPI is server-authoritative. Query or modify from server-side context; client-side returns false/0 by design.
+- “Standing under glass while raining doesn’t soak me”:
+  - Correct. The system checks for open sky (world.isSkyVisible above the player) to avoid indoor false positives.
