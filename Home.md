@@ -15,22 +15,25 @@ Example usage:
 UseTemperatureAPI.java
 
 Create file
-package com.example.yourmod;
 
-import gavinx.temperatureapi.api.TemperatureAPI;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+`package com.example.yourmod;`
 
-public final class UseTemperatureAPI {
-    public static String hudLine(PlayerEntity player) {
-        return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);
-    }
+`import gavinx.temperatureapi.api.TemperatureAPI;`
+`import net.minecraft.entity.player.PlayerEntity;`
+`import net.minecraft.util.math.BlockPos;`
+`import net.minecraft.world.World;`
 
-    public static String at(World world, BlockPos pos) {
-        return TemperatureAPI.getTemperature(world, pos, "F"); // "F", "FAHRENHEIT", "C", "CELSIUS"
-    }
-}
+`public final class UseTemperatureAPI {`
+    `public static String hudLine(PlayerEntity player) {`
+        `return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);`
+    `}`
+
+    `public static String at(World world, BlockPos pos) {`
+        `return TemperatureAPI.getTemperature(world, pos, "F"); // "F", "FAHRENHEIT", "C", "CELSIUS"`
+    `}`
+`}`
+
+
 HumidityAPI
 
 What it returns: Either:
@@ -46,21 +49,24 @@ Example usage:
 UseHumidityAPI.java
 
 Create file
-package com.example.yourmod;
 
-import gavinx.temperatureapi.api.HumidityAPI;
-import net.minecraft.entity.player.PlayerEntity;
+`package com.example.yourmod;`
 
-public final class UseHumidityAPI {
-    public static String hudLine(PlayerEntity player) {
-        String humidity = HumidityAPI.getHumidity(player); // e.g., "55%"
-        return "Humidity: " + humidity;
-    }
+`import gavinx.temperatureapi.api.HumidityAPI;`
+`import net.minecraft.entity.player.PlayerEntity;`
 
-    public static int numericHumidity(PlayerEntity player) {
-        return HumidityAPI.getHumidityValue(player); // 0..100
-    }
-}
+`public final class UseHumidityAPI {`
+    `public static String hudLine(PlayerEntity player) {`
+        `String humidity = HumidityAPI.getHumidity(player); // e.g., "55%"`
+        `return "Humidity: " + humidity;`
+    `}`
+
+    `public static int numericHumidity(PlayerEntity player) {`
+        `return HumidityAPI.getHumidityValue(player); // 0..100`
+    `}`
+`}`
+
+
 BiomeAPI
 
 Purpose: Supply or read custom per-biome temperature (Celsius) and humidity (0..100)
