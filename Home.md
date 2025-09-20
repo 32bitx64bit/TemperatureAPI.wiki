@@ -90,6 +90,8 @@ Where the data comes from (merge order):
 2) External config: config/temperatureapi/biomes.json (auto-created by the API if missing). This overrides classpath entries.
 
 Important: You do NOT need any Java code to register your biomes.json. Just place it in the correct resource path.
+Also use lowercase in game biome data. Otherwise it wont parse correctly. (you can check if it parses data correctly using 
+/temperatureapi biome )
 
 File path in your mod:
 - src/main/resources/assets/[MODNAME]/temperatureapi/biomes.json
@@ -104,7 +106,7 @@ Example file:
 [
   { "biome": "biome.minecraft.plains",        "temperature": 22.0, "humidity": 40 },
   { "biome": "biome.minecraft.desert",        "temperature": 38.0, "humidity": 5  },
-  { "biome": "biome.yourmodid.crystal_caves", "temperature": 4.0,  "humidity": 80 }
+  { "biome": "biome.yourmod.crystal_caves", "temperature": 4.0,  "humidity": 80 }
 ]
 ```
 
