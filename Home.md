@@ -105,37 +105,6 @@ Example file:
 ]
 ```
 
-Reading custom entries manually (optional)
-- You rarely need to do this, because TemperatureAPI and HumidityAPI already use BiomeAPI under the hood. But here’s how if you need to inspect values:
-```java src/main/java/com/example/yourmod/UseBiomeAPI.java
-package com.example.yourmod;
-
-import gavinx.temperatureapi.api.biome.BiomeAPI;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.world.biome.Biome;
-import net.minecraft.world.World;
-import net.minecraft.util.math.BlockPos;
-import java.util.Optional;
-
-public final class UseBiomeAPI {
-    public static String describe(World world, BlockPos pos) {
-        RegistryEntry<Biome> entry = world.getBiome(pos);
-        String key = BiomeAPI.keyFor(entry); // e.g., "biome.minecraft.plains"
-        if (key == null) return "No biome key";
-        Optional<BiomeAPI.CustomBiome> custom = BiomeAPI.get(key);
-        return custom.map(cb ->
-            "Custom: " + key + " temp=" + cb.temperature + "C humidity=" + cb.humidity + "%"
-        ).orElse("No custom entry for " + key);
-    }
-}
-```
-
-Relevant methods (for reference):
-- Optional<BiomeAPI.CustomBiome> get(String key)
-- String keyFor(RegistryEntry<Biome> biomeEntry)
-- Path getConfigPath()
-- void setConfigPath(Path path)
-- void load()  // Already called by the API at mod init
 
 ## BodyTemperatureAPI
 Purpose:
