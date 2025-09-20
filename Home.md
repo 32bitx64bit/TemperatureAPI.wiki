@@ -85,13 +85,8 @@ Purpose:
 - Provide (or read) custom per-biome temperature (Celsius) and humidity (0..100).
 - API automatically loads your contributions from a JSON resource file and merges them with user config.
 
-Where the data comes from (merge order):
-1) Classpath resource(s): temperatureapi/biomes.json in any loaded mod jar (use this to ship defaults with your mod).
-2) External config: config/temperatureapi/biomes.json (auto-created by the API if missing). This overrides classpath entries.
-
 Important: You do NOT need any Java code to register your biomes.json. Just place it in the correct resource path.
-Also use lowercase in game biome data. Otherwise it wont parse correctly. (you can check if it parses data correctly using 
-/temperatureapi biome )
+You can check if it was successfully loaded in logs, and can check if the properties took correctly via /temperatureapi biome 
 
 File path in your mod:
 - src/main/resources/assets/[MODNAME]/temperatureapi/biomes.json
