@@ -92,7 +92,7 @@ Where the data comes from (merge order):
 Important: You do NOT need any Java code to register your biomes.json. Just place it in the correct resource path.
 
 File path in your mod:
-- src/main/resources/temperatureapi/biomes.json
+- src/main/resources/assets/[MODNAME]/temperatureapi/biomes.json
 
 Schema:
 - "biome" must be "biome.namespace.path" (note the leading biome. prefix).
