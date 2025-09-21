@@ -12,6 +12,7 @@ Contents:
 - BodyTemperatureAPI (passive body temp change, with wetness and resistances)
 - SoakedAPI (10s wetness when in water or in the rain)
 - TemperatureResistanceAPI (simple heat/cold comfort expansion)
+- BlockThermalAPI (Dynamic heating / cooling via a block)
 - Notes and troubleshooting
 
 ## TemperatureAPI
@@ -229,6 +230,74 @@ public final class UseResistanceAPI {
     public static String describe(PlayerEntity player) {
         TemperatureResistanceAPI.Resistance r = TemperatureResistanceAPI.computeTotal(player);
         return "Resist: +" + r.heatC + "°C heat, +" + r.coldC + "°C cold";
+    }
+}
+```
+
+## BlockThermalAPI 
+
+Purpose:
+- Allows developers to add blocks to dynamically change the environments temperature.
+
+Methods:
+
+- void register(Block block, double deltaC, int range)
+- void register(BlockThermalAPI.Provider provider)
+- double temperatureOffsetC(World world, BlockPos atPos)
+
+Nested types:
+
+- class BlockThermalAPI.ThermalSource
+- interface BlockThermalAPI.Provider
+
+Examples:
+
+Simple air condition:
+```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.fabricmc.api.ModInitializer;
+
+public class RegisterAirConditioner implements ModInitializer {
+    @Override
+    public void onInitialize() {
+        // Positive deltaC warms, negative deltaC cools. Range in blocks (Euclidean).
+        BlockThermalAPI.register(MyBlocks.AIR_CONDITIONER, -8.0, 8);
+    }
+}
+
+```
+Powered Air conditioner:
+```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.fabricmc.api.ModInitializer;
+import net.minecraft.state.property.Properties;
+
+public class RegisterDynamicAC implements ModInitializer {
+    @Override
+    public void onInitialize() {
+        BlockThermalAPI.register((world, pos, state) -> {
+            if (!state.isOf(MyBlocks.AIR_CONDITIONER)) return null;
+
+            // Only active when powered
+            if (!state.contains(Properties.POWERED) || !state.get(Properties.POWERED)) return null;
+
+            // Example custom property: MODE = 0=low, 1=med, 2=high
+            int mode = state.contains(MyBlockStateProperties.MODE) ? state.get(MyBlockStateProperties.MODE) : 0;
+
+            double deltaC;
+            int range;
+            switch (mode) {
+                case 2 -> { deltaC = -10.0; range = 10; } // high
+                case 1 -> { deltaC = -6.0;  range = 6;  } // medium
+                default -> { deltaC = -3.0; range = 4;  } // low
+            }
+
+            return new BlockThermalAPI.ThermalSource(deltaC, range);
+        });
     }
 }
 ```
