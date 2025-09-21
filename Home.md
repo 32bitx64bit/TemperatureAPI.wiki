@@ -269,9 +269,6 @@ public class RegisterCampfireHeat implements ModInitializer {
         BlockThermalAPI.register(Blocks.SOUL_CAMPFIRE, 3.0, 5);
     }
 }
-    }
-}
-
 ```
 Dynamic Provider (I.e when lit)
 ```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
