@@ -238,6 +238,7 @@ public final class UseResistanceAPI {
 
 Purpose:
 - Allows developers to add blocks to dynamically change the environments temperature.
+- Uses raycasts (Updated every 80 ticks, otherwise uses cache) to detect if block are in way and blocks temperature from going through walls.
 
 Methods:
 
