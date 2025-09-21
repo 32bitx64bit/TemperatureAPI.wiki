@@ -252,52 +252,44 @@ Nested types:
 
 Examples:
 
-Simple air condition:
+Static provider (Constant heat source)
 ```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
 package com.example.yourmod;
 
 import gavinx.temperatureapi.api.BlockThermalAPI;
 import net.fabricmc.api.ModInitializer;
+import net.minecraft.block.Blocks;
 
-public class RegisterAirConditioner implements ModInitializer {
+public class RegisterCampfireHeat implements ModInitializer {
     @Override
     public void onInitialize() {
-        // Positive deltaC warms, negative deltaC cools. Range in blocks (Euclidean).
-        BlockThermalAPI.register(MyBlocks.AIR_CONDITIONER, -8.0, 8);
+        // Warm 6°C within 6 blocks as an example
+        BlockThermalAPI.register(Blocks.CAMPFIRE, 6.0, 6);
+        // If you use SOUL_CAMPFIRE, maybe weaker:
+        BlockThermalAPI.register(Blocks.SOUL_CAMPFIRE, 3.0, 5);
+    }
+}
     }
 }
 
 ```
-Powered Air conditioner:
+Dynamic Provider (I.e when lit)
 ```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
 package com.example.yourmod;
 
 import gavinx.temperatureapi.api.BlockThermalAPI;
 import net.fabricmc.api.ModInitializer;
+import net.minecraft.block.Blocks;
 import net.minecraft.state.property.Properties;
 
-public class RegisterDynamicAC implements ModInitializer {
+public class RegisterCampfireHeatDynamic implements ModInitializer {
     @Override
     public void onInitialize() {
         BlockThermalAPI.register((world, pos, state) -> {
-            if (!state.isOf(MyBlocks.AIR_CONDITIONER)) return null;
-
-            // Only active when powered
-            if (!state.contains(Properties.POWERED) || !state.get(Properties.POWERED)) return null;
-
-            // Example custom property: MODE = 0=low, 1=med, 2=high
-            int mode = state.contains(MyBlockStateProperties.MODE) ? state.get(MyBlockStateProperties.MODE) : 0;
-
-            double deltaC;
-            int range;
-            switch (mode) {
-                case 2 -> { deltaC = -10.0; range = 10; } // high
-                case 1 -> { deltaC = -6.0;  range = 6;  } // medium
-                default -> { deltaC = -3.0; range = 4;  } // low
-            }
-
-            return new BlockThermalAPI.ThermalSource(deltaC, range);
-        });
+            if (!state.isOf(Blocks.CAMPFIRE)) return null;
+            if (!state.contains(Properties.LIT) || !state.get(Properties.LIT)) return null;
+            return new BlockThermalAPI.ThermalSource(6.0, 6);
+        }, 6); // important: hint the max range so the scanner searches far enough
     }
 }
 ```
