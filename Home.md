@@ -6,13 +6,13 @@ A lightweight library to handle temperature related needs.
 - Java: 17+
 
 Contents:
-- TemperatureAPI
-- HumidityAPI
-- BiomeAPI (with biomes.json format and where to put it)
-- BodyTemperatureAPI (passive body temp change, with wetness and resistances)
-- SoakedAPI (10s wetness when in water or in the rain)
-- TemperatureResistanceAPI (simple heat/cold comfort expansion)
-- BlockThermalAPI (Dynamic heating / cooling via a block)
+- TemperatureAPI (Stable)
+- HumidityAPI (stable)
+- BiomeAPI (with biomes.json format and where to put it) (Stable)
+- BodyTemperatureAPI (passive body temp change, with wetness and resistances) (Stable)
+- SoakedAPI (10s wetness when in water or in the rain) (Stable)
+- TemperatureResistanceAPI (simple heat/cold comfort expansion) (Unstable)
+- BlockThermalAPI (Dynamic heating / cooling via a block) (experimental) 
 - Notes and troubleshooting
 
 ## TemperatureAPI
