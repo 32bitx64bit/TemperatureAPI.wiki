@@ -236,82 +236,163 @@ public final class UseResistanceAPI {
 
 ## BlockThermalAPI 
 
-Purpose:
-- Allows developers to add blocks to dynamically change the environments temperature.
-- Uses raycasts (Updated every 80 ticks, otherwise uses cache) to detect if block are in way and blocks temperature from going through walls.
+Overview
+- Purpose: Let mods declare blocks that warm or cool nearby positions.
+- Units:
+  - deltaC: degrees Celsius (+ warms, - cools)
+  - range: full-strength radius in blocks
+  - dropoff: optional per-source attenuation beyond range (cosine curve), capped at 15 blocks
+- Occlusion:
+  - FLOOD_FILL (default): flows through passable spaces; shortest-path steps used for distance
+  - LINE_OF_SIGHT: straight raycast; Euclidean distance used
+- Defaults for new ThermalSource:
+  - Occlusion: FLOOD_FILL
+  - Dropoff: enabled
+  - Dropoff length: 7 blocks (clamped to 15)
+  - Curve: cosine
 
-Methods:
+How attenuation works
+- Full strength within range
+- Beyond range, if dropoffBlocks > 0:
+  - t = distanceOverDropoff / dropoffBlocks, clamped to [0..1]
+  - weight = cos(t * PI/2)
+  - contribution = deltaC * weight
+- FLOOD_FILL uses shortest passable path steps; LOS uses Euclidean distance
 
-- void register(Block block, double deltaC, int range)
-- void register(BlockThermalAPI.Provider provider)
-- double temperatureOffsetC(World world, BlockPos atPos)
+Registering constant sources
 
-Nested types:
-
-- class BlockThermalAPI.ThermalSource
-- interface BlockThermalAPI.Provider
-
-Examples:
-
-Static provider (Constant heat source)
-```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
-package com.example.yourmod;
-
+Default behavior (FLOOD_FILL + cosine dropoff(7))
+```java ExampleDefaults.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-import net.fabricmc.api.ModInitializer;
-import net.minecraft.block.Blocks;
 
-public class RegisterCampfireHeat implements ModInitializer {
-    @Override
-    public void onInitialize() {
-        // Warm 6°C within 6 blocks as an example
-        BlockThermalAPI.register(Blocks.CAMPFIRE, 6.0, 6);
-        // If you use SOUL_CAMPFIRE, maybe weaker:
-        BlockThermalAPI.register(Blocks.SOUL_CAMPFIRE, 3.0, 5);
+public class ExampleDefaults {
+    public static void register() {
+        // Heater: +5°C full strength up to 5, cosine dropoff over 7, FLOOD_FILL occlusion
+        BlockThermalAPI.register(MyBlocks.HEATER, +5.0, 5);
+
+        // Air Conditioner: -6°C full strength up to 4, cosine dropoff over 7, FLOOD_FILL occlusion
+        BlockThermalAPI.register(MyBlocks.AC, -6.0, 4);
     }
 }
 ```
-Dynamic Provider (I.e when lit)
-```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
-package com.example.yourmod;
 
+Static source (no dropoff)
+```java ExampleStatic.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-import net.fabricmc.api.ModInitializer;
-import net.minecraft.block.Blocks;
+
+public class ExampleStatic {
+    public static void register() {
+        // Static within range: dropoffBlocks = 0
+        BlockThermalAPI.register(MyBlocks.STATIC_HEATER, +3.0, 6,
+                BlockThermalAPI.OcclusionMode.FLOOD_FILL, 0);
+    }
+}
+```
+
+Custom dropoff length and occlusion
+```java ExampleCustomDropoff.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+
+public class ExampleCustomDropoff {
+    public static void register() {
+        // Lamp: +2.5°C up to 6; LOS occlusion; cosine dropoff over 12 (clamped to 12 if <= 15)
+        BlockThermalAPI.register(MyBlocks.LAMP, +2.5, 6,
+                BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT, 12);
+    }
+}
+```
+
+Dynamic providers (compute per block state)
+- Use a provider when your source depends on BlockState, power, fluids, etc.
+- Important: maxRangeHint should include your possible (range + dropoff) so the scanner searches far enough.
+
+```java ExampleProvider.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.block.BlockState;
 import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
-public class RegisterCampfireHeatDynamic implements ModInitializer {
-    @Override
-    public void onInitialize() {
-        BlockThermalAPI.register((world, pos, state) -> {
-            if (!state.isOf(Blocks.CAMPFIRE)) return null;
-            if (!state.contains(Properties.LIT) || !state.get(Properties.LIT)) return null;
-            return new BlockThermalAPI.ThermalSource(6.0, 6);
-        }, 6); // important: hint the max range so the scanner searches far enough
+public class ExampleProvider {
+    public static void register() {
+        // Provide a generous hint that includes range + max dropoff
+        BlockThermalAPI.register((World world, BlockPos pos, BlockState state) -> {
+            if (state.isOf(MyBlocks.SMART_HEATER)) {
+                boolean powered = state.get(Properties.POWERED);
+                double deltaC = powered ? 7.0 : 3.0;
+                int range = powered ? 6 : 3;
+                int dropoff = powered ? 10 : 5; // clamped to 15
+                return new BlockThermalAPI.ThermalSource(
+                        deltaC, range,
+                        BlockThermalAPI.OcclusionMode.FLOOD_FILL,
+                        dropoff, BlockThermalAPI.FalloffCurve.COSINE
+                );
+            }
+            return null;
+        }, 16 /* maxRangeHint: include range + potential dropoff */);
     }
 }
 ```
-Using "FLOOD_FILL" over "LINE_OF_SIGHT" (Line of sight is default if nothing is selected) 
-```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
-package com.example.yourmod;
 
+Minimal static helper
+```java ExampleStaticHelper.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-import net.fabricmc.api.ModInitializer;
 
-public class RegisterHeaterWithFlow implements ModInitializer {
-    @Override
-    public void onInitialize() {
-        // Example: a strong heater that flows through doors/vents
-        BlockThermalAPI.register((world, pos, state) -> {
-            if (!state.isOf(MyBlocks.HEATER)) return null;
-            boolean on = state.getOrEmpty(MyBlockStateProperties.POWERED).orElse(false);
-            if (!on) return null;
-            return new BlockThermalAPI.ThermalSource(+8.0, 10, BlockThermalAPI.OcclusionMode.FLOOD_FILL);
-        }, 10);
+public class ExampleStaticHelper {
+    public static void register() {
+        // Convenience: static source (no dropoff), FLOOD_FILL occlusion
+        var ts = BlockThermalAPI.ThermalSource.staticSource(+4.0, 5);
+        BlockThermalAPI.register(MyBlocks.RADIATOR, ts.deltaC, ts.range, ts.occlusion, ts.dropoffBlocks);
     }
 }
 ```
 
+Reading temperatures (includes blocks + seasons + diurnal)
+```java ExampleRead.java
+import gavinx.temperatureapi.api.TemperatureAPI;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleRead {
+    public static String at(World world, BlockPos pos) {
+        return TemperatureAPI.getTemperature(world, pos, TemperatureAPI.Unit.CELSIUS); // "20.0°C"
+    }
+    public static double atC(World world, BlockPos pos) {
+        return TemperatureAPI.getTemperatureCelsius(world, pos);
+    }
+    public static String forPlayer(net.minecraft.entity.player.PlayerEntity player) {
+        return TemperatureAPI.getTemperature(player, "F"); // "68.0°F"
+    }
+}
+```
+
+Best practices
+- Choose occlusion to match the source:
+  - FLOOD_FILL for things that “flow” through openings (default)
+  - LINE_OF_SIGHT for direct radiant sources
+- Pick dropoff per source:
+  - 0 for static; otherwise 1–15 for cosine falloff distance
+- Negative deltaC works the same as positive (cooling vs heating)
+- Dynamic providers: set maxRangeHint to the max of (range + dropoff) you’ll ever return
+- Performance:
+  - Results cached per (world, pos) for about 80 ticks
+  - Flood-fill shortest paths cached per source/budget for about 80 ticks
+
+API reference (essentials)
+- Register constant source:
+  - register(Block block, double deltaC, int range)
+  - register(Block block, double deltaC, int range, OcclusionMode occlusion)
+  - register(Block block, double deltaC, int range, OcclusionMode occlusion, int dropoffBlocks)
+- Dynamic provider:
+  - register(BlockThermalAPI.Provider provider, int maxRangeHint)
+  - Provider returns new ThermalSource(deltaC, range, occlusion, dropoffBlocks, FalloffCurve.COSINE)
+- Occlusion modes: LINE_OF_SIGHT, FLOOD_FILL
+- Falloff curve: COSINE (current)
+
+Notes
+- dropoffBlocks is clamped to 15; larger values are treated as 15
+- influence radius = range + dropoffBlocks; used for searching and occlusion budgets
+- Deprecated registerDropoff(...) overloads are no-ops for falloff; use the new per-source parameters instead
 
 ## Notes
 - Units: TemperatureAPI supports Celsius and Fahrenheit; use the Unit enum, boolean flag, or unit string ("C"/"F").
