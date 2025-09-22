@@ -16,42 +16,201 @@ Contents:
 - Notes and troubleshooting
 
 ## TemperatureAPI
-What it gives you:
-- A formatted string like “20.0°C” or “68.0°F”.
-- Values include:
-  - Custom biome overrides provided via BiomeAPI (if any)
-  - Seasonal offset (if Serene Seasons is installed)
-  - Diurnal (day/night) offset
 
-Methods:
-- String getTemperature(World world, BlockPos pos, TemperatureAPI.Unit unit)
-- String getTemperature(World world, BlockPos pos, boolean fahrenheit)
-- String getTemperature(World world, BlockPos pos, String unit)
-- String getTemperature(PlayerEntity player, TemperatureAPI.Unit unit)
-- String getTemperature(PlayerEntity player, boolean fahrenheit)
-- String getTemperature(PlayerEntity player, String unit)
+Overview
+- Purpose: Read the world temperature at a position or player, with a simple API for:
+  - Full ambient temperature (biome + season + diurnal + block sources)
+  - Component-only values you can combine yourself:
+    - Biome base temperature (no adjustments)
+    - Seasonal offset
+    - Diurnal/day-night offset
+    - Environment temperature (biome + season + diurnal; excludes block sources)
+- Units:
+  - Celsius base APIs with helpers to format in Celsius or Fahrenheit
+- Return values:
+  - Numeric APIs return double
+  - Formatted APIs return strings like “20.0°C”
+  - Numeric APIs return NaN if inputs are null
 
-Unit enum:
-- TemperatureAPI.Unit { CELSIUS, FAHRENHEIT }
+Core methods
+- Formatted strings:
+  - TemperatureAPI.getTemperature(World, BlockPos, TemperatureAPI.Unit)
+  - TemperatureAPI.getTemperature(World, BlockPos, boolean fahrenheit)
+  - TemperatureAPI.getTemperature(World, BlockPos, String unit)
+  - Player overloads available for all the above
+- Numeric full ambient (biome + season + diurnal + blocks):
+  - TemperatureAPI.getTemperatureCelsius(World, BlockPos)
+  - TemperatureAPI.getTemperatureCelsius(PlayerEntity)
+- Component-only (for control logic):
+  - TemperatureAPI.getBiomeBaseCelsius(World, BlockPos)
+  - TemperatureAPI.getSeasonalOffsetCelsius(World, BlockPos)
+  - TemperatureAPI.getDiurnalOffsetCelsius(World, BlockPos)
+  - TemperatureAPI.getEnvironmentCelsius(World, BlockPos) // biome + season + diurnal; excludes block sources
+  - Player overloads exist for all the above component methods
 
-Example: show a simple HUD line or chat line
-```java src/main/java/com/example/yourmod/UseTemperatureAPI.java
-package com.example.yourmod;
+Basic usage
 
+- Show a formatted temperature string at a position (full ambient):
+```java ExampleReadFullAmbient.java
 import gavinx.temperatureapi.api.TemperatureAPI;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-public final class UseTemperatureAPI {
-    public static String hudLine(PlayerEntity player) {
-        return "Temp: " + TemperatureAPI.getTemperature(player, TemperatureAPI.Unit.CELSIUS);
-    }
+public class ExampleReadFullAmbient {
     public static String at(World world, BlockPos pos) {
-        return TemperatureAPI.getTemperature(world, pos, "F"); // "F"/"FAHRENHEIT" or "C"/"CELSIUS"
+        // Returns "20.0°C" (includes blocks, season, diurnal)
+        return TemperatureAPI.getTemperature(world, pos, TemperatureAPI.Unit.CELSIUS);
+    }
+
+    public static String atF(World world, BlockPos pos) {
+        // Returns "68.0°F"
+        return TemperatureAPI.getTemperature(world, pos, true);
     }
 }
 ```
+
+- Get numeric Celsius (full ambient):
+```java ExampleReadNumeric.java
+import gavinx.temperatureapi.api.TemperatureAPI;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleReadNumeric {
+    public static double readC(World world, BlockPos pos) {
+        // Includes biome + season + diurnal + block sources
+        return TemperatureAPI.getTemperatureCelsius(world, pos);
+    }
+}
+```
+
+Component-only usage
+
+- Read the biome-only temperature and environment (biome + season + diurnal):
+```java ExampleComponents.java
+import gavinx.temperatureapi.api.TemperatureAPI;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleComponents {
+    public static double biomeOnly(World world, BlockPos pos) {
+        return TemperatureAPI.getBiomeBaseCelsius(world, pos);
+    }
+
+    public static double seasonalOffset(World world, BlockPos pos) {
+        return TemperatureAPI.getSeasonalOffsetCelsius(world, pos);
+    }
+
+    public static double diurnalOffset(World world, BlockPos pos) {
+        return TemperatureAPI.getDiurnalOffsetCelsius(world, pos);
+    }
+
+    public static double environment(World world, BlockPos pos) {
+        // biome + season + diurnal; excludes block sources
+        return TemperatureAPI.getEnvironmentCelsius(world, pos);
+    }
+}
+```
+
+Implementing a target-temperature controller (e.g., AC that aims for 25°C)
+- Use environment temperature (biome + season + diurnal) as the baseline, so your controller doesn’t “fight” its own block contributions.
+- Compute the difference to your target and emit a BlockThermalAPI.ThermalSource with that delta.
+
+- Simple AC controller that returns a ThermalSource:
+```java ExampleACController.java
+import gavinx.temperatureapi.api.TemperatureAPI;
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleACController {
+    public static BlockThermalAPI.ThermalSource compute(World world, BlockPos pos) {
+        // Excludes block sources to reduce feedback oscillations
+        double envC = TemperatureAPI.getEnvironmentCelsius(world, pos);
+
+        // Target 25°C
+        double target = 25.0;
+        double error = target - envC; // positive => needs heating; negative => cooling
+
+        // Clamp to a reasonable power range
+        double deltaC = Math.max(-8.0, Math.min(8.0, error));
+
+        int range = 5;
+        int dropoff = 10; // cosine falloff; clamped to 15 internally
+
+        return new BlockThermalAPI.ThermalSource(
+                deltaC,
+                range,
+                BlockThermalAPI.OcclusionMode.FLOOD_FILL,
+                dropoff,
+                BlockThermalAPI.FalloffCurve.COSINE
+        );
+    }
+}
+```
+
+- Use a dynamic provider so your block adapts every tick (or when queried):
+```java ExampleACProvider.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.block.BlockState;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleACProvider {
+    public static void registerACProvider() {
+        // Provide a maxRangeHint that covers your range + dropoff
+        BlockThermalAPI.register((World world, BlockPos pos, BlockState state) -> {
+            if (state.isOf(MyBlocks.AIR_CONDITIONER)) {
+                return ExampleACController.compute(world, pos);
+            }
+            return null;
+        }, 16 /* maxRangeHint */);
+    }
+}
+```
+
+Choosing baseline: environment vs. full ambient
+- environment = biome + season + diurnal; excludes block sources
+  - Best when you want your system to target a predictable “background” climate and avoid self-induced feedback loops.
+- full ambient = biome + season + diurnal + block sources
+  - Use this if you want the controller to compensate for other heaters/coolers nearby (including itself), but be careful to avoid oscillation or wind-up.
+
+HUD/Overlay example (environment vs. full)
+```java ExampleHUD.java
+import gavinx.temperatureapi.api.TemperatureAPI;
+import net.minecraft.entity.player.PlayerEntity;
+
+public class ExampleHUD {
+    public static String environmentHUD(PlayerEntity player) {
+        double envC = TemperatureAPI.getEnvironmentCelsius(player);
+        return String.format("Env: %.1f°C", envC);
+    }
+
+    public static String ambientHUD(PlayerEntity player) {
+        double ambC = TemperatureAPI.getTemperatureCelsius(player);
+        return String.format("Ambient: %.1f°C", ambC);
+    }
+}
+```
+
+Notes and tips
+- Null handling:
+  - Numeric methods return NaN if inputs are null; check with Double.isNaN(value).
+  - Formatted methods return "N/A" when inputs are invalid.
+- Seasonal/diurnal offsets:
+  - If those systems are not present or inactive, the offsets will effectively be 0.0.
+- Units:
+  - For formatted strings: TemperatureAPI.getTemperature(world, pos, Unit.CELSIUS/FAHRENHEIT) or pass "F"/"C".
+- Performance:
+  - Temperature lookups internally cache block-based effects roughly 80 ticks.
+  - Flood-fill occlusion distances for block sources are also cached.
+
+Related: BlockThermalAPI at a glance
+- Register constant or dynamic sources that heat/cool areas
+- Per-source occlusion (FLOOD_FILL by default) and cosine dropoff distance (0–15; 0 = static)
+- Flood-fill uses shortest passable path with a budget of range + dropoff; LOS uses Euclidean distance
+- See the BlockThermalAPI wiki page for detailed examples and best practices
+
+If you want this split into multiple pages (e.g., “Reading Temperatures” and “Controllers/Actuators”), I can provide that structure too.
 
 ## HumidityAPI
 What it gives you:
