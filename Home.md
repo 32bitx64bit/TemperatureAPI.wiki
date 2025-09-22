@@ -369,7 +369,7 @@ Purpose:
 Built-in item NBT tags (optional):
 - "tempapi_heat_tier": 1..5 (positive tiers)
 - "tempapi_cold_tier": -1..-5 (negative tiers)
-- Tier → °C: 1 → 2°C, 2 → 4°C, 3 → 8°C, 4 → 12°C, 5 → 16°C
+- Tier  1 → 2°C, 2 → 4°C, 3 → 8°C, 4 → 12°C, 5 → 16°C
 
 Methods:
 - TemperatureResistanceAPI.Resistance computeTotal(PlayerEntity player)
