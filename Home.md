@@ -11,8 +11,8 @@ Contents:
 - BiomeAPI (with biomes.json format and where to put it) (Stable)
 - BodyTemperatureAPI (passive body temp change, with wetness and resistances) (Stable)
 - SoakedAPI (10s wetness when in water or in the rain) (Stable)
-- TemperatureResistanceAPI (simple heat/cold comfort expansion) (Unstable)
-- BlockThermalAPI (Dynamic heating / cooling via a block) (experimental) 
+- TemperatureResistanceAPI (simple heat/cold comfort expansion) (Stable)
+- BlockThermalAPI (Dynamic heating / cooling via a block) (Stable) 
 - Notes and troubleshooting
 
 ## TemperatureAPI
