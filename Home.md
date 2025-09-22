@@ -393,6 +393,8 @@ public final class UseResistanceAPI {
 }
 ```
 
+Note : Resistance past 3 is overkill, unless your biome has super high / low temperatures.
+
 ## BlockThermalAPI 
 
 Overview
