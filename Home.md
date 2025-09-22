@@ -291,6 +291,27 @@ public class RegisterCampfireHeatDynamic implements ModInitializer {
     }
 }
 ```
+Using "FLOOD_FILL" over "LINE_OF_SIGHT" (Line of sight is default if nothing is selected) 
+```java src/main/java/com/example/yourmod/UseBlockThermalAPI.java
+package com.example.yourmod;
+
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.fabricmc.api.ModInitializer;
+
+public class RegisterHeaterWithFlow implements ModInitializer {
+    @Override
+    public void onInitialize() {
+        // Example: a strong heater that flows through doors/vents
+        BlockThermalAPI.register((world, pos, state) -> {
+            if (!state.isOf(MyBlocks.HEATER)) return null;
+            boolean on = state.getOrEmpty(MyBlockStateProperties.POWERED).orElse(false);
+            if (!on) return null;
+            return new BlockThermalAPI.ThermalSource(+8.0, 10, BlockThermalAPI.OcclusionMode.FLOOD_FILL);
+        }, 10);
+    }
+}
+```
+
 
 ## Notes
 - Units: TemperatureAPI supports Celsius and Fahrenheit; use the Unit enum, boolean flag, or unit string ("C"/"F").
