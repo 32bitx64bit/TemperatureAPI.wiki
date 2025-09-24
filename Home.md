@@ -587,6 +587,7 @@ Best practices
 - Directional emission:
   - Use the Direction parameter to emit through a single face (e.g., AC blowing north)
   - Useful for blocks mounted in walls so they don’t cool both inside and outside
+  - Does not account for block placement direction. I.e if its set NORTH it will always send the source NORTH. Add logic to determine which way it should propagate out from.
 - Pick dropoff per source:
   - 0 for static; otherwise 1–15 for cosine falloff distance
 - Negative deltaC works the same as positive (cooling vs heating)
