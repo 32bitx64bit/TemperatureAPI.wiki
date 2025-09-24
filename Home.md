@@ -395,8 +395,8 @@ public final class UseResistanceAPI {
 
 Note : Resistance past 3 is overkill, unless your biome has super high / low temperatures.
 
-## BlockThermalAPI 
 
+## BlockThermalAPI 
 Overview
 - Purpose: Let mods declare blocks that warm or cool nearby positions.
 - Units:
@@ -406,6 +406,9 @@ Overview
 - Occlusion:
   - FLOOD_FILL (default): flows through passable spaces; shortest-path steps used for distance
   - LINE_OF_SIGHT: straight raycast; Euclidean distance used
+- Directional emission (new):
+  - Optional single face (north, south, west, east, up, down) limits emission to one side of the block
+  - If not set, emission is omnidirectional (default)
 - Defaults for new ThermalSource:
   - Occlusion: FLOOD_FILL
   - Dropoff: enabled
@@ -417,20 +420,17 @@ How attenuation works
 - Beyond range, if dropoffBlocks > 0:
   - t = distanceOverDropoff / dropoffBlocks, clamped to [0..1]
   - weight = cos(t * PI/2)
-  - contribution = deltaC * weight
+  - contribution = deltaC = deltaC * weight
 - FLOOD_FILL uses shortest passable path steps; LOS uses Euclidean distance
 
 Registering constant sources
-
 Default behavior (FLOOD_FILL + cosine dropoff(7))
 ```java ExampleDefaults.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-
 public class ExampleDefaults {
     public static void register() {
         // Heater: +5°C full strength up to 5, cosine dropoff over 7, FLOOD_FILL occlusion
         BlockThermalAPI.register(MyBlocks.HEATER, +5.0, 5);
-
         // Air Conditioner: -6°C full strength up to 4, cosine dropoff over 7, FLOOD_FILL occlusion
         BlockThermalAPI.register(MyBlocks.AC, -6.0, 4);
     }
@@ -440,12 +440,13 @@ public class ExampleDefaults {
 Static source (no dropoff)
 ```java ExampleStatic.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-
 public class ExampleStatic {
     public static void register() {
         // Static within range: dropoffBlocks = 0
-        BlockThermalAPI.register(MyBlocks.STATIC_HEATER, +3.0, 6,
-                BlockThermalAPI.OcclusionMode.FLOOD_FILL, 0);
+        BlockThermalAPI.register(
+            MyBlocks.STATIC_HEATER, +3.0, 6,
+            BlockThermalAPI.OcclusionMode.FLOOD_FILL, 0
+        );
     }
 }
 ```
@@ -453,12 +454,68 @@ public class ExampleStatic {
 Custom dropoff length and occlusion
 ```java ExampleCustomDropoff.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-
 public class ExampleCustomDropoff {
     public static void register() {
-        // Lamp: +2.5°C up to 6; LOS occlusion; cosine dropoff over 12 (clamped to 12 if <= 15)
-        BlockThermalAPI.register(MyBlocks.LAMP, +2.5, 6,
-                BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT, 12);
+        // Lamp: +2.5°C up to 6; LOS occlusion; cosine dropoff over 12 (clamped to <= 15)
+        BlockThermalAPI.register(
+            MyBlocks.LAMP, +2.5, 6,
+            BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT, 12
+        );
+    }
+}
+```
+
+Directional emission (single face)
+```java ExampleDirectional.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.util.math.Direction;
+
+public class ExampleDirectional {
+    public static void register() {
+        // AC unit that only cools out its NORTH face, using LOS occlusion and default dropoff(7)
+        BlockThermalAPI.register(
+            MyBlocks.WALL_AC, -8.0, 8,
+            BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT, Direction.NORTH
+        );
+
+        // Heater that only heats UP (e.g., a floor vent)
+        BlockThermalAPI.register(
+            MyBlocks.FLOOR_VENT, +4.0, 5,
+            BlockThermalAPI.OcclusionMode.FLOOD_FILL, 7, Direction.UP
+        );
+    }
+}
+```
+
+Directional via dynamic provider (read face from BlockState)
+```java ExampleDirectionalProvider.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.block.BlockState;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.World;
+
+public class ExampleDirectionalProvider {
+    public static void register() {
+        // Include max range hint = max(range + dropoff) you might return
+        BlockThermalAPI.register((World world, BlockPos pos, BlockState state) -> {
+            if (state.isOf(MyBlocks.SMART_AC)) {
+                // Get the block's horizontal facing; emit from that face
+                Direction face = state.get(Properties.HORIZONTAL_FACING);
+                boolean turbo = state.get(Properties.POWERED);
+                double deltaC = turbo ? -10.0 : -6.0;
+                int range = turbo ? 9 : 6;
+                int dropoff = turbo ? 10 : 7;
+                return new BlockThermalAPI.ThermalSource(
+                    deltaC, range,
+                    BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT,
+                    dropoff, BlockThermalAPI.FalloffCurve.COSINE,
+                    face
+                );
+            }
+            return null;
+        }, 20 /* maxRangeHint */);
     }
 }
 ```
@@ -466,14 +523,12 @@ public class ExampleCustomDropoff {
 Dynamic providers (compute per block state)
 - Use a provider when your source depends on BlockState, power, fluids, etc.
 - Important: maxRangeHint should include your possible (range + dropoff) so the scanner searches far enough.
-
 ```java ExampleProvider.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
 import net.minecraft.block.BlockState;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-
 public class ExampleProvider {
     public static void register() {
         // Provide a generous hint that includes range + max dropoff
@@ -484,9 +539,9 @@ public class ExampleProvider {
                 int range = powered ? 6 : 3;
                 int dropoff = powered ? 10 : 5; // clamped to 15
                 return new BlockThermalAPI.ThermalSource(
-                        deltaC, range,
-                        BlockThermalAPI.OcclusionMode.FLOOD_FILL,
-                        dropoff, BlockThermalAPI.FalloffCurve.COSINE
+                    deltaC, range,
+                    BlockThermalAPI.OcclusionMode.FLOOD_FILL,
+                    dropoff, BlockThermalAPI.FalloffCurve.COSINE
                 );
             }
             return null;
@@ -498,7 +553,6 @@ public class ExampleProvider {
 Minimal static helper
 ```java ExampleStaticHelper.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
-
 public class ExampleStaticHelper {
     public static void register() {
         // Convenience: static source (no dropoff), FLOOD_FILL occlusion
@@ -513,7 +567,6 @@ Reading temperatures (includes blocks + seasons + diurnal)
 import gavinx.temperatureapi.api.TemperatureAPI;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-
 public class ExampleRead {
     public static String at(World world, BlockPos pos) {
         return TemperatureAPI.getTemperature(world, pos, TemperatureAPI.Unit.CELSIUS); // "20.0°C"
@@ -531,6 +584,9 @@ Best practices
 - Choose occlusion to match the source:
   - FLOOD_FILL for things that “flow” through openings (default)
   - LINE_OF_SIGHT for direct radiant sources
+- Directional emission:
+  - Use the Direction parameter to emit through a single face (e.g., AC blowing north)
+  - Useful for blocks mounted in walls so they don’t cool both inside and outside
 - Pick dropoff per source:
   - 0 for static; otherwise 1–15 for cosine falloff distance
 - Negative deltaC works the same as positive (cooling vs heating)
@@ -540,20 +596,25 @@ Best practices
   - Flood-fill shortest paths cached per source/budget for about 80 ticks
 
 API reference (essentials)
-- Register constant source:
+- Register constant source (omnidirectional):
   - register(Block block, double deltaC, int range)
   - register(Block block, double deltaC, int range, OcclusionMode occlusion)
   - register(Block block, double deltaC, int range, OcclusionMode occlusion, int dropoffBlocks)
+- Register constant source (directional, single face):
+  - register(Block block, double deltaC, int range, Direction face)
+  - register(Block block, double deltaC, int range, OcclusionMode occlusion, Direction face)
+  - register(Block block, double deltaC, int range, OcclusionMode occlusion, int dropoffBlocks, Direction face)
 - Dynamic provider:
   - register(BlockThermalAPI.Provider provider, int maxRangeHint)
-  - Provider returns new ThermalSource(deltaC, range, occlusion, dropoffBlocks, FalloffCurve.COSINE)
+  - Provider returns new ThermalSource(deltaC, range, occlusion, dropoffBlocks, FalloffCurve.COSINE[, Direction face])
 - Occlusion modes: LINE_OF_SIGHT, FLOOD_FILL
 - Falloff curve: COSINE (current)
 
 Notes
 - dropoffBlocks is clamped to 15; larger values are treated as 15
 - influence radius = range + dropoffBlocks; used for searching and occlusion budgets
-- Deprecated registerDropoff(...) overloads are no-ops for falloff; use the new per-source parameters instead
+- Directional emission uses the face’s outward normal; only targets in that half-space are considered
+- If Direction is not provided, emission is omnidirectional by default
 
 ## Notes
 - Units: TemperatureAPI supports Celsius and Fahrenheit; use the Unit enum, boolean flag, or unit string ("C"/"F").
