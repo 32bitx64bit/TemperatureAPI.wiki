@@ -359,7 +359,7 @@ public final class AddWetness {
 }
 ```
 
-TemperatureResistanceAPI
+## TemperatureResistanceAPI
 
 Purpose:
 - Compute a player’s heat/cold comfort expansion (in °C) from equipment plus optional providers.
