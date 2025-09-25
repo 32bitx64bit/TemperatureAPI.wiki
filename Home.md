@@ -359,17 +359,33 @@ public final class AddWetness {
 }
 ```
 
-## TemperatureResistanceAPI
+TemperatureResistanceAPI
+
 Purpose:
 - Compute a player’s heat/cold comfort expansion (in °C) from equipment plus optional providers.
-- Expands comfort band:
-  - heatC increases COMFORT MAX
-  - coldC lowers COMFORT MIN (more cold-tolerant)
 
-Built-in item NBT tags (optional):
-- "tempapi_heat_tier": 1..5 (positive tiers)
-- "tempapi_cold_tier": -1..-5 (negative tiers)
-- Tier  1 → 2°C, 2 → 4°C, 3 → 8°C, 4 → 12°C, 5 → 16°C
+Expands comfort band:
+- heatC increases COMFORT MAX
+- coldC lowers COMFORT MIN (more cold-tolerant)
+
+Built-in item NBT (optional):
+- Single key: "tempapi_resistance"
+- Value format: "heat:<tier>" and/or "cold:<tier>"
+  - Example values:
+    - "heat:3"
+    - "cold:2"
+    - "heat:4,cold:1"
+- Accepted tiers: 1..6
+- Each tier = +2°C (per direction)
+- Keys are case-insensitive ("heat" and "cold"), and both directions can be present on the same item
+- Multiple entries may be separated by commas, semicolons, or whitespace
+- Legacy keys are removed: do not use "tempapi_heat_tier" or "tempapi_cold_tier"
+
+Tier scaling:
+- Tier 1 → 2°C, 2 → 4°C, 3 → 6°C, 4 → 8°C, 5 → 10°C, 6 → 12°C
+
+Clamps:
+- Totals are clamped to 48°C for heat and 48°C for cold by default
 
 Methods:
 - TemperatureResistanceAPI.Resistance computeTotal(PlayerEntity player)
@@ -377,6 +393,9 @@ Methods:
 - void registerProvider(ResistanceProvider provider)
   - provider: Resistance get(PlayerEntity player)
 - double tierToDegrees(int tier)
+  - Returns tier * 2.0 for 1..6, else 0
+- Resistance stackResistance(ItemStack stack)
+  - Parses "tempapi_resistance" on the given item and returns both directions
 
 Example: show resistance summary
 ```java src/main/java/com/example/yourmod/UseResistanceAPI.java
@@ -393,8 +412,31 @@ public final class UseResistanceAPI {
 }
 ```
 
-Note : Resistance past 3 is overkill, unless your biome has super high / low temperatures.
+Example: registering a provider (optional)
+```java src/main/java/com/example/yourmod/ResistanceProviderInit.java
+package com.example.yourmod;
 
+import gavinx.temperatureapi.api.TemperatureResistanceAPI;
+import net.minecraft.entity.player.PlayerEntity;
+
+public final class ResistanceProviderInit {
+    public static void init() {
+        TemperatureResistanceAPI.registerProvider(new TemperatureResistanceAPI.ResistanceProvider() {
+            @Override
+            public TemperatureResistanceAPI.Resistance get(PlayerEntity player) {
+                double extraHeat = hasLavaCharm(player) ? 4.0 : 0.0; // +4°C heat (tier 2)
+                double extraCold = hasFrostCharm(player) ? 2.0 : 0.0; // +2°C cold (tier 1)
+                return new TemperatureResistanceAPI.Resistance(extraHeat, extraCold);
+            }
+            private boolean hasLavaCharm(PlayerEntity p) { return false; }
+            private boolean hasFrostCharm(PlayerEntity p) { return false; }
+        });
+    }
+}
+```
+
+Note:
+- Resistance beyond tier 3 (≈6°C) may be overkill unless your biome has extreme temperatures. Tiers up to 6 (12°C) are supported for mods that need it.
 
 ## BlockThermalAPI 
 Overview
