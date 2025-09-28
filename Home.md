@@ -438,8 +438,8 @@ public final class ResistanceProviderInit {
 Note:
 - Resistance beyond tier 3 (≈6°C) may be overkill unless your biome has extreme temperatures. Tiers up to 6 (12°C) are supported for mods that need it.
 
-## BlockThermalAPI 
 
+## BlockThermalAPI 
 Overview
 - Purpose: Let mods declare blocks that warm or cool nearby positions.
 - Units:
@@ -449,7 +449,7 @@ Overview
 - Occlusion:
   - FLOOD_FILL (default): flows through passable spaces; shortest-path steps used for distance
   - LINE_OF_SIGHT: straight raycast; Euclidean distance used
-- Directional emission (new):
+- Directional emission:
   - Optional single face (north, south, west, east, up, down) limits emission to one side of the block
   - If not set, emission is omnidirectional (default)
 - Defaults for new ThermalSource:
@@ -478,14 +478,62 @@ Outdoor exposure (new)
   - double BlockThermalAPI.outdoorExposure(World world, BlockPos pos, int budget)
     - Normalized factor in [0,1]: 1.0 means directly outdoors (0 steps), 0.0 means no outdoor path within budget.
     - Useful as a multiplier to scale intensity/range based on outdoor/indoor context.
+- Direction-aware variants (for directional sources):
+  - boolean BlockThermalAPI.isOutside(World world, BlockPos pos, Direction face)
+  - int BlockThermalAPI.stepsToOutside(World world, BlockPos pos, int budget, Direction face)
+  - double BlockThermalAPI.outdoorExposure(World world, BlockPos pos, int budget, Direction face)
+  - These seed the search through the given face and constrain traversal to that face’s half-space, allowing lateral openings in front but preventing “wrap-around” behind the source.
 - Consistency with occlusion:
   - Passability matches FLOOD_FILL rules: air, non-colliding shapes, and open doors/trapdoors/fence gates are passable.
   - Blocks with collision shapes (e.g., glass, leaves) are not passable; a solid/glass roof is indoors.
 - Performance:
-  - Results cached per world+pos+budget for ~80 ticks.
+  - Results cached per world+pos(+budget[+face]) for ~80 ticks.
   - Early-out: returns false/-1/0.0 if the dimension has no skylight.
 
-Example: nerf a heater when outside (dynamic)
+Example: nerf a directional heater/AC only when outside ahead of its face
+```java ExampleDirectionalOutside.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.block.BlockState;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.World;
+
+public class ExampleDirectionalOutside {
+    public static void register() {
+        // Provide a hint that covers your max (range + dropoff)
+        BlockThermalAPI.register((World world, BlockPos pos, BlockState state) -> {
+            if (!state.isOf(MyBlocks.WALL_AC)) return null;
+
+            // Read the emitting face from BlockState (example uses HORIZONTAL_FACING)
+            Direction face = state.get(Properties.HORIZONTAL_FACING);
+
+            // Direction-aware outdoor exposure in [0,1]; budget 32 is a good default
+            double exposure = BlockThermalAPI.outdoorExposure(world, pos, 32, face);
+
+            // Base stats
+            double baseDelta = -8.0;
+            int baseRange = 8;
+            int dropoff = 7;
+
+            // Scale down when exposed: up to -25% intensity and -40% range outside
+            double scaledDelta = baseDelta * (1.0 - 0.25 * exposure);
+            int scaledRange = Math.max(0, (int)Math.round(baseRange * (1.0 - 0.40 * exposure)));
+
+            if (scaledDelta == 0.0 || scaledRange == 0) return null;
+
+            return new BlockThermalAPI.ThermalSource(
+                scaledDelta, scaledRange,
+                BlockThermalAPI.OcclusionMode.FLOOD_FILL,
+                dropoff, BlockThermalAPI.FalloffCurve.COSINE,
+                face // directional emission
+            );
+        }, 24 /* maxRangeHint: include range + dropoff */);
+    }
+}
+```
+
+Example: nerf a heater when outside (omnidirectional)
 ```java ExampleNerfOutside.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
 import net.minecraft.block.BlockState;
@@ -521,7 +569,6 @@ public class ExampleNerfOutside {
 ```
 
 Registering constant sources
-
 Default behavior (FLOOD_FILL + cosine dropoff(7))
 ```java ExampleDefaults.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
@@ -691,17 +738,18 @@ Best practices
   - Use the Direction parameter to emit through a single face (e.g., AC blowing north)
   - Useful for blocks mounted in walls so they don’t cool both inside and outside
   - Does not account for block placement direction by itself. If you pass a fixed direction (e.g., NORTH), it will always emit NORTH. Use a dynamic provider to read the BlockState facing and supply the proper face.
+- Outdoor scaling:
+  - For omnidirectional sources: use isOutside/stepsToOutside/outdoorExposure
+  - For directional sources: use the face-aware overloads to ensure only openings in front of the emitting face count
+  - Use a budget like 32 for a good balance of accuracy and performance
 - Pick dropoff per source:
   - 0 for static; otherwise 1–15 for cosine falloff distance
   - Negative deltaC works the same as positive (cooling vs heating)
   - Dynamic providers: set maxRangeHint to the max of (range + dropoff) you’ll ever return
-- Outdoor scaling:
-  - Use isOutside/stepsToOutside/outdoorExposure to reduce a source’s intensity and/or range when it’s outside
-  - Use a budget like 32 for a good balance of accuracy and performance
 - Performance:
   - Results cached per (world, pos) for about 80 ticks
   - Flood-fill shortest paths cached per source/budget for about 80 ticks
-  - Outdoor exposure results cached per world+pos+budget for about 80 ticks
+  - Outdoor exposure results cached per world+pos+budget (and face for face-aware) for about 80 ticks
 
 API reference (essentials)
 - Register constant source (omnidirectional):
@@ -719,6 +767,9 @@ API reference (essentials)
   - boolean isOutside(World world, BlockPos pos)
   - int stepsToOutside(World world, BlockPos pos, int budget)
   - double outdoorExposure(World world, BlockPos pos, int budget)
+  - boolean isOutside(World world, BlockPos pos, Direction face)
+  - int stepsToOutside(World world, BlockPos pos, int budget, Direction face)
+  - double outdoorExposure(World world, BlockPos pos, int budget, Direction face)
 - Occlusion modes: LINE_OF_SIGHT, FLOOD_FILL
 - Falloff curve: COSINE (current)
 
@@ -726,6 +777,7 @@ Notes
 - dropoffBlocks is clamped to 15; larger values are treated as 15
 - influence radius = range + dropoffBlocks; used for searching and occlusion budgets
 - Directional emission uses the face’s outward normal; only targets in that half-space are considered
+- Outdoor exposure (face-aware) seeds through the face and remains in that face’s half-space to avoid counting outside behind the source
 - If Direction is not provided, emission is omnidirectional by default
 
 ## Notes
