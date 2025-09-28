@@ -439,6 +439,7 @@ Note:
 - Resistance beyond tier 3 (≈6°C) may be overkill unless your biome has extreme temperatures. Tiers up to 6 (12°C) are supported for mods that need it.
 
 ## BlockThermalAPI 
+
 Overview
 - Purpose: Let mods declare blocks that warm or cool nearby positions.
 - Units:
@@ -462,13 +463,69 @@ How attenuation works
 - Beyond range, if dropoffBlocks > 0:
   - t = distanceOverDropoff / dropoffBlocks, clamped to [0..1]
   - weight = cos(t * PI/2)
-  - contribution = deltaC = deltaC * weight
+  - contribution = deltaC * weight
 - FLOOD_FILL uses shortest passable path steps; LOS uses Euclidean distance
 
+Outdoor exposure (new)
+- Why: Helpful to nerf or scale heaters/coolers when a source is “outside,” where heat/cold dissipates more easily.
+- Methods:
+  - boolean BlockThermalAPI.isOutside(World world, BlockPos pos)
+    - True if there exists a passable path (same rules as FLOOD_FILL) from the source or an adjacent passable cell to an open sky column.
+    - Returns false in dimensions without skylight (e.g., Nether/End).
+  - int BlockThermalAPI.stepsToOutside(World world, BlockPos pos, int budget)
+    - Minimum passable-steps distance to the outdoors (open sky); returns -1 if none found within budget.
+    - Use a budget like 24–64. Higher budgets cost more.
+  - double BlockThermalAPI.outdoorExposure(World world, BlockPos pos, int budget)
+    - Normalized factor in [0,1]: 1.0 means directly outdoors (0 steps), 0.0 means no outdoor path within budget.
+    - Useful as a multiplier to scale intensity/range based on outdoor/indoor context.
+- Consistency with occlusion:
+  - Passability matches FLOOD_FILL rules: air, non-colliding shapes, and open doors/trapdoors/fence gates are passable.
+  - Blocks with collision shapes (e.g., glass, leaves) are not passable; a solid/glass roof is indoors.
+- Performance:
+  - Results cached per world+pos+budget for ~80 ticks.
+  - Early-out: returns false/-1/0.0 if the dimension has no skylight.
+
+Example: nerf a heater when outside (dynamic)
+```java ExampleNerfOutside.java
+import gavinx.temperatureapi.api.BlockThermalAPI;
+import net.minecraft.block.BlockState;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+
+public class ExampleNerfOutside {
+    public static void register() {
+        // Provide a generous hint that includes (range + max dropoff)
+        BlockThermalAPI.register((World world, BlockPos pos, BlockState state) -> {
+            // Baseline heater stats
+            double baseDelta = 6.0;
+            int baseRange = 7;
+            int dropoff = 7;
+
+            // Outdoor exposure in [0,1]; budget 32 is a good default
+            double exposure = BlockThermalAPI.outdoorExposure(world, pos, 32);
+
+            // Scale down when exposed: up to -25% intensity and -40% range outside
+            double scaledDelta = baseDelta * (1.0 - 0.25 * exposure);
+            int scaledRange = Math.max(0, (int)Math.round(baseRange * (1.0 - 0.40 * exposure)));
+
+            if (scaledDelta == 0.0 || scaledRange == 0) return null;
+
+            return new BlockThermalAPI.ThermalSource(
+                scaledDelta, scaledRange,
+                BlockThermalAPI.OcclusionMode.FLOOD_FILL,
+                dropoff, BlockThermalAPI.FalloffCurve.COSINE
+            );
+        }, 32 /* maxRangeHint: include range + dropoff */);
+    }
+}
+```
+
 Registering constant sources
+
 Default behavior (FLOOD_FILL + cosine dropoff(7))
 ```java ExampleDefaults.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
+
 public class ExampleDefaults {
     public static void register() {
         // Heater: +5°C full strength up to 5, cosine dropoff over 7, FLOOD_FILL occlusion
@@ -482,6 +539,7 @@ public class ExampleDefaults {
 Static source (no dropoff)
 ```java ExampleStatic.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
+
 public class ExampleStatic {
     public static void register() {
         // Static within range: dropoffBlocks = 0
@@ -496,6 +554,7 @@ public class ExampleStatic {
 Custom dropoff length and occlusion
 ```java ExampleCustomDropoff.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
+
 public class ExampleCustomDropoff {
     public static void register() {
         // Lamp: +2.5°C up to 6; LOS occlusion; cosine dropoff over 12 (clamped to <= 15)
@@ -519,7 +578,6 @@ public class ExampleDirectional {
             MyBlocks.WALL_AC, -8.0, 8,
             BlockThermalAPI.OcclusionMode.LINE_OF_SIGHT, Direction.NORTH
         );
-
         // Heater that only heats UP (e.g., a floor vent)
         BlockThermalAPI.register(
             MyBlocks.FLOOR_VENT, +4.0, 5,
@@ -571,6 +629,7 @@ import net.minecraft.block.BlockState;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+
 public class ExampleProvider {
     public static void register() {
         // Provide a generous hint that includes range + max dropoff
@@ -595,6 +654,7 @@ public class ExampleProvider {
 Minimal static helper
 ```java ExampleStaticHelper.java
 import gavinx.temperatureapi.api.BlockThermalAPI;
+
 public class ExampleStaticHelper {
     public static void register() {
         // Convenience: static source (no dropoff), FLOOD_FILL occlusion
@@ -609,6 +669,7 @@ Reading temperatures (includes blocks + seasons + diurnal)
 import gavinx.temperatureapi.api.TemperatureAPI;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+
 public class ExampleRead {
     public static String at(World world, BlockPos pos) {
         return TemperatureAPI.getTemperature(world, pos, TemperatureAPI.Unit.CELSIUS); // "20.0°C"
@@ -629,14 +690,18 @@ Best practices
 - Directional emission:
   - Use the Direction parameter to emit through a single face (e.g., AC blowing north)
   - Useful for blocks mounted in walls so they don’t cool both inside and outside
-  - Does not account for block placement direction. I.e if its set NORTH it will always send the source NORTH. Add logic to determine which way it should propagate out from.
+  - Does not account for block placement direction by itself. If you pass a fixed direction (e.g., NORTH), it will always emit NORTH. Use a dynamic provider to read the BlockState facing and supply the proper face.
 - Pick dropoff per source:
   - 0 for static; otherwise 1–15 for cosine falloff distance
-- Negative deltaC works the same as positive (cooling vs heating)
-- Dynamic providers: set maxRangeHint to the max of (range + dropoff) you’ll ever return
+  - Negative deltaC works the same as positive (cooling vs heating)
+  - Dynamic providers: set maxRangeHint to the max of (range + dropoff) you’ll ever return
+- Outdoor scaling:
+  - Use isOutside/stepsToOutside/outdoorExposure to reduce a source’s intensity and/or range when it’s outside
+  - Use a budget like 32 for a good balance of accuracy and performance
 - Performance:
   - Results cached per (world, pos) for about 80 ticks
   - Flood-fill shortest paths cached per source/budget for about 80 ticks
+  - Outdoor exposure results cached per world+pos+budget for about 80 ticks
 
 API reference (essentials)
 - Register constant source (omnidirectional):
@@ -650,6 +715,10 @@ API reference (essentials)
 - Dynamic provider:
   - register(BlockThermalAPI.Provider provider, int maxRangeHint)
   - Provider returns new ThermalSource(deltaC, range, occlusion, dropoffBlocks, FalloffCurve.COSINE[, Direction face])
+- Outdoor exposure:
+  - boolean isOutside(World world, BlockPos pos)
+  - int stepsToOutside(World world, BlockPos pos, int budget)
+  - double outdoorExposure(World world, BlockPos pos, int budget)
 - Occlusion modes: LINE_OF_SIGHT, FLOOD_FILL
 - Falloff curve: COSINE (current)
 
